@@ -8,6 +8,8 @@ import type {
   AgentId,
   AgentOutputs,
   AgentRunMeta,
+  ChatMessage,
+  ChatTarget,
   ProductBrief,
   SavedSession,
 } from './types';
@@ -16,13 +18,18 @@ import { StudioHeader, type StudioView } from './components/StudioHeader';
 import { PipelineStepper } from './components/PipelineStepper';
 import { BriefSidebar } from './components/BriefSidebar';
 import { AgentOutputView } from './components/AgentOutputView';
-import { ExportSummaryPanel } from './components/ExportSummaryPanel';
+import {
+  ExportSummaryPanel,
+  type ExportPanelTab,
+} from './components/ExportSummaryPanel';
+import { MultiAgentChatbox } from './components/MultiAgentChatbox';
 import {
   HistoryView,
   IngredientCatalogView,
 } from './components/SecondaryViews';
 
 const HISTORY_STORAGE_KEY = 'dermaforge_rd_history_v1';
+const CHAT_STORAGE_KEY = 'dermaforge_rd_chat_v1';
 
 const INITIAL_RUN_META: Record<AgentId, AgentRunMeta> = {
   1: { status: 'idle' },
@@ -43,8 +50,20 @@ function loadSavedHistory(): SavedSession[] {
   }
 }
 
+function loadSavedChat(): ChatMessage[] {
+  try {
+    const raw = localStorage.getItem(CHAT_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 export default function App() {
   const [activeView, setActiveView] = useState<StudioView>('studio');
+  const [exportTab, setExportTab] = useState<ExportPanelTab>('summary');
   const [brief, setBrief] = useState<ProductBrief>(DEFAULT_BRIEF);
   const [activeAgent, setActiveAgent] = useState<AgentId>(1);
   const [outputs, setOutputs] = useState<AgentOutputs>({});
@@ -54,6 +73,11 @@ export default function App() {
   const [sessions, setSessions] = useState<SavedSession[]>(() =>
     loadSavedHistory()
   );
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>(() =>
+    loadSavedChat()
+  );
+  const [chatTarget, setChatTarget] = useState<ChatTarget>('auto');
+  const [isChatSending, setIsChatSending] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
 
@@ -64,6 +88,14 @@ export default function App() {
       // Ignore storage quota issues
     }
   }, [sessions]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(chatMessages.slice(-40)));
+    } catch {
+      // Ignore storage quota issues
+    }
+  }, [chatMessages]);
 
   const persistSession = useCallback(
     (finalBrief: ProductBrief, finalOutputs: AgentOutputs) => {
@@ -223,8 +255,102 @@ export default function App() {
     setOutputs({});
     setRunMeta(INITIAL_RUN_META);
     setActiveAgent(1);
+    setChatMessages([]);
+    setChatTarget('auto');
+    setExportTab('summary');
     setActiveView('studio');
   }, [handleCancelPipeline]);
+
+  const handleSendChat = useCallback(
+    async (text: string, targetOverride?: ChatTarget) => {
+      const cleaned = text.trim();
+      if (!cleaned || isChatSending) return;
+
+      const resolvedTarget = targetOverride ?? chatTarget;
+      if (targetOverride !== undefined) {
+        setChatTarget(targetOverride);
+      }
+
+      const userMsg: ChatMessage = {
+        id: `u-${Date.now()}`,
+        role: 'user',
+        createdAt: new Date().toISOString(),
+        text: cleaned,
+        target: resolvedTarget,
+      };
+
+      const historyPayload = chatMessages
+        .filter((m): m is ChatMessage & { role: 'user' | 'assistant' } => m.role !== 'error')
+        .slice(-8)
+        .map((m) => ({
+          role: m.role,
+          text: m.text,
+          replies: m.replies,
+        }));
+
+      setChatMessages((prev) => [...prev, userMsg]);
+      setIsChatSending(true);
+
+      try {
+        const res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message: cleaned,
+            targetAgent: resolvedTarget,
+            brief,
+            outputs,
+            history: historyPayload,
+          }),
+        });
+
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(
+            payload?.error || `Gagal mengirim pesan (status ${res.status}).`
+          );
+        }
+
+        const assistantMsg: ChatMessage = {
+          id: `a-${Date.now()}`,
+          role: 'assistant',
+          createdAt: new Date().toISOString(),
+          replies: payload.replies || [],
+        };
+        setChatMessages((prev) => [...prev, assistantMsg]);
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Tidak dapat terhubung ke server diskusi AI.';
+        setChatMessages((prev) => [
+          ...prev,
+          {
+            id: `e-${Date.now()}`,
+            role: 'error',
+            createdAt: new Date().toISOString(),
+            text: message,
+          },
+        ]);
+      } finally {
+        setIsChatSending(false);
+      }
+    },
+    [brief, chatMessages, chatTarget, isChatSending, outputs]
+  );
+
+  const handleClearChat = useCallback(() => {
+    setChatMessages([]);
+  }, []);
+
+  const handleOpenChatFromStudio = useCallback(() => {
+    setExportTab('chat');
+  }, []);
+
+  const handleJumpToAgent = useCallback((id: AgentId) => {
+    setActiveAgent(id);
+    setActiveView('studio');
+  }, []);
 
   const handleOpenSession = useCallback(
     (session: SavedSession) => {
@@ -250,6 +376,7 @@ export default function App() {
   }, []);
 
   const hasAnyOutput = Object.values(outputs).some(Boolean);
+  const userChatCount = chatMessages.filter((m) => m.role === 'user').length;
 
   return (
     <div className="flex min-h-screen flex-col bg-canvas text-ink">
@@ -258,6 +385,7 @@ export default function App() {
         onChangeView={setActiveView}
         onNewBrief={handleNewBrief}
         historyCount={sessions.length}
+        chatCount={userChatCount}
       />
 
       {activeView === 'studio' && (
@@ -267,9 +395,10 @@ export default function App() {
             onSelectAgent={setActiveAgent}
             runMeta={runMeta}
             isRunningAll={isRunningAll}
+            onOpenChat={handleOpenChatFromStudio}
           />
 
-          <div className="mx-auto grid w-full max-w-[1600px] flex-1 grid-cols-1 lg:grid-cols-[336px_1fr] xl:grid-cols-[336px_minmax(0,1fr)_344px]">
+          <div className="mx-auto grid w-full max-w-[1600px] flex-1 grid-cols-1 lg:grid-cols-[328px_1fr] xl:grid-cols-[328px_minmax(0,1fr)_372px]">
             <BriefSidebar
               brief={brief}
               onChangeBrief={setBrief}
@@ -282,17 +411,52 @@ export default function App() {
 
             <AgentOutputView
               activeAgent={activeAgent}
+              brief={brief}
               outputs={outputs}
               runMeta={runMeta}
               isRunningAll={isRunningAll}
               onRetryAgent={handleRetryAgent}
               onSelectAgent={setActiveAgent}
               onStartPipeline={handleRunPipeline}
+              chatMessages={chatMessages}
+              chatTarget={chatTarget}
+              onChangeChatTarget={setChatTarget}
+              onSendChat={handleSendChat}
+              onClearChat={handleClearChat}
+              isChatSending={isChatSending}
+              onOpenChatPanel={handleOpenChatFromStudio}
             />
 
-            <ExportSummaryPanel brief={brief} outputs={outputs} />
+            <ExportSummaryPanel
+              brief={brief}
+              outputs={outputs}
+              activeTab={exportTab}
+              onChangeTab={setExportTab}
+              chatMessages={chatMessages}
+              chatTarget={chatTarget}
+              onChangeChatTarget={setChatTarget}
+              onSendChat={handleSendChat}
+              onClearChat={handleClearChat}
+              isChatSending={isChatSending}
+              onSelectAgent={setActiveAgent}
+            />
           </div>
         </div>
+      )}
+
+      {activeView === 'chat' && (
+        <MultiAgentChatbox
+          variant="full"
+          messages={chatMessages}
+          targetAgent={chatTarget}
+          onChangeTarget={setChatTarget}
+          onSendMessage={handleSendChat}
+          onClearChat={handleClearChat}
+          isSending={isChatSending}
+          brief={brief}
+          outputs={outputs}
+          onJumpToAgent={handleJumpToAgent}
+        />
       )}
 
       {activeView === 'ingredients' && <IngredientCatalogView />}

@@ -1,15 +1,44 @@
 import { useMemo, useState } from 'react';
 import { Copy, Check, Download, FileText, AlertCircle } from 'lucide-react';
-import type { AgentOutputs, ProductBrief } from '../types';
+import type {
+  AgentId,
+  AgentOutputs,
+  ChatMessage,
+  ChatTarget,
+  ProductBrief,
+} from '../types';
 import { buildFullMarkdownBrief, formatIdr } from '../lib/agentsMeta';
+import { MultiAgentChatbox } from './MultiAgentChatbox';
+
+export type ExportPanelTab = 'summary' | 'chat' | 'markdown';
 
 interface ExportSummaryPanelProps {
   brief: ProductBrief;
   outputs: AgentOutputs;
+  activeTab: ExportPanelTab;
+  onChangeTab: (tab: ExportPanelTab) => void;
+  chatMessages: ChatMessage[];
+  chatTarget: ChatTarget;
+  onChangeChatTarget: (target: ChatTarget) => void;
+  onSendChat: (text: string, targetOverride?: ChatTarget) => void;
+  onClearChat: () => void;
+  isChatSending: boolean;
+  onSelectAgent: (id: AgentId) => void;
 }
 
-export function ExportSummaryPanel({ brief, outputs }: ExportSummaryPanelProps) {
-  const [tab, setTab] = useState<'summary' | 'markdown'>('summary');
+export function ExportSummaryPanel({
+  brief,
+  outputs,
+  activeTab,
+  onChangeTab,
+  chatMessages,
+  chatTarget,
+  onChangeChatTarget,
+  onSendChat,
+  onClearChat,
+  isChatSending,
+  onSelectAgent,
+}: ExportSummaryPanelProps) {
   const [copied, setCopied] = useState(false);
 
   const completedCount = Object.values(outputs).filter(Boolean).length;
@@ -68,12 +97,12 @@ export function ExportSummaryPanel({ brief, outputs }: ExportSummaryPanelProps) 
           </span>
         </div>
 
-        <div className="grid grid-cols-2 gap-1 rounded-lg bg-surface-muted p-1">
+        <div className="grid grid-cols-3 gap-1 rounded-lg bg-surface-muted p-1">
           <button
             type="button"
-            onClick={() => setTab('summary')}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-              tab === 'summary'
+            onClick={() => onChangeTab('summary')}
+            className={`rounded-md px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+              activeTab === 'summary'
                 ? 'bg-surface text-ink shadow-xs'
                 : 'text-ink-muted hover:text-ink'
             }`}
@@ -82,9 +111,20 @@ export function ExportSummaryPanel({ brief, outputs }: ExportSummaryPanelProps) 
           </button>
           <button
             type="button"
-            onClick={() => setTab('markdown')}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-              tab === 'markdown'
+            onClick={() => onChangeTab('chat')}
+            className={`rounded-md px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+              activeTab === 'chat'
+                ? 'bg-surface text-sage shadow-xs'
+                : 'text-ink-muted hover:text-ink'
+            }`}
+          >
+            Chat AI
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeTab('markdown')}
+            className={`rounded-md px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+              activeTab === 'markdown'
                 ? 'bg-surface text-ink shadow-xs'
                 : 'text-ink-muted hover:text-ink'
             }`}
@@ -94,8 +134,24 @@ export function ExportSummaryPanel({ brief, outputs }: ExportSummaryPanelProps) 
         </div>
       </div>
 
-      {/* Scrollable Summary Content */}
-      <div className="studio-scroll flex-1 space-y-5 p-5">
+      {/* Scrollable Content */}
+      {activeTab === 'chat' ? (
+        <div className="flex flex-1 flex-col p-4">
+          <MultiAgentChatbox
+            variant="panel"
+            messages={chatMessages}
+            targetAgent={chatTarget}
+            onChangeTarget={onChangeChatTarget}
+            onSendMessage={onSendChat}
+            onClearChat={onClearChat}
+            isSending={isChatSending}
+            brief={brief}
+            outputs={outputs}
+            onJumpToAgent={onSelectAgent}
+          />
+        </div>
+      ) : (
+        <div className="studio-scroll flex-1 space-y-5 p-5">
         {/* Mandatory Clinical & Lab Disclaimer */}
         <div className="rounded-xl border border-[#E5DEC9] bg-surface-warm p-4 space-y-1.5">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-[#7A5B1F]">
@@ -107,7 +163,7 @@ export function ExportSummaryPanel({ brief, outputs }: ExportSummaryPanelProps) 
           </p>
         </div>
 
-        {tab === 'summary' ? (
+        {activeTab === 'summary' ? (
           <div className="space-y-4">
             {/* Brief Snapshot */}
             <div className="space-y-2 border-b border-line pb-4">
@@ -263,50 +319,53 @@ export function ExportSummaryPanel({ brief, outputs }: ExportSummaryPanelProps) 
             {markdownDoc}
           </pre>
         )}
-      </div>
-
-      {/* Export Controls */}
-      <div className="space-y-2 border-t border-line bg-surface p-4 lg:px-5">
-        <button
-          type="button"
-          onClick={handleCopy}
-          disabled={completedCount === 0}
-          className="flex w-full items-center justify-center gap-2 rounded-lg border border-line-strong bg-surface px-3.5 py-2.5 text-xs font-semibold text-ink transition-colors hover:border-sage hover:bg-sage-soft hover:text-sage disabled:cursor-not-allowed disabled:opacity-45"
-        >
-          {copied ? (
-            <>
-              <Check className="h-3.5 w-3.5 text-[#2F6F4E]" aria-hidden="true" />
-              Brief Produk Tersalin
-            </>
-          ) : (
-            <>
-              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-              Salin Brief Produk
-            </>
-          )}
-        </button>
-
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => handleDownload('md')}
-            disabled={completedCount === 0}
-            className="flex items-center justify-center gap-1.5 rounded-lg bg-sage px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-sage-hover disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap"
-          >
-            <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            Unduh .md
-          </button>
-          <button
-            type="button"
-            onClick={() => handleDownload('txt')}
-            disabled={completedCount === 0}
-            className="flex items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface-muted/60 px-3 py-2 text-xs font-semibold text-ink-secondary transition-colors hover:border-line-strong hover:bg-surface-muted hover:text-ink disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap"
-          >
-            <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            Unduh .txt
-          </button>
         </div>
-      </div>
+      )}
+
+      {/* Export Controls (hidden during chat so composer gets full focus) */}
+      {activeTab !== 'chat' && (
+        <div className="space-y-2 border-t border-line bg-surface p-4 lg:px-5">
+          <button
+            type="button"
+            onClick={handleCopy}
+            disabled={completedCount === 0}
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-line-strong bg-surface px-3.5 py-2.5 text-xs font-semibold text-ink transition-colors hover:border-sage hover:bg-sage-soft hover:text-sage disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            {copied ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-[#2F6F4E]" aria-hidden="true" />
+                Brief Produk Tersalin
+              </>
+            ) : (
+              <>
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                Salin Brief Produk
+              </>
+            )}
+          </button>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => handleDownload('md')}
+              disabled={completedCount === 0}
+              className="flex items-center justify-center gap-1.5 rounded-lg bg-sage px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-sage-hover disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              Unduh .md
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDownload('txt')}
+              disabled={completedCount === 0}
+              className="flex items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface-muted/60 px-3 py-2 text-xs font-semibold text-ink-secondary transition-colors hover:border-line-strong hover:bg-surface-muted hover:text-ink disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              Unduh .txt
+            </button>
+          </div>
+        </div>
+      )}
     </aside>
   );
 }

@@ -9,27 +9,40 @@ import {
   ArrowRight,
   FlaskConical,
   Loader2,
+  MessageSquare,
 } from 'lucide-react';
 import type {
   AgentId,
   AgentOutputs,
   AgentRunMeta,
+  ChatMessage,
+  ChatTarget,
   FormulationOutput,
   LaunchStrategyOutput,
   MarketResearchOutput,
   PackagingOutput,
+  ProductBrief,
   RegulatoryOutput,
 } from '../types';
 import { AGENTS, STUDIO_IMAGES, formatIdr } from '../lib/agentsMeta';
+import { MultiAgentChatbox } from './MultiAgentChatbox';
 
 interface AgentOutputViewProps {
   activeAgent: AgentId;
+  brief: ProductBrief;
   outputs: AgentOutputs;
   runMeta: Record<AgentId, AgentRunMeta>;
   isRunningAll: boolean;
   onRetryAgent: (id: AgentId) => void;
   onSelectAgent: (id: AgentId) => void;
   onStartPipeline: () => void;
+  chatMessages: ChatMessage[];
+  chatTarget: ChatTarget;
+  onChangeChatTarget: (target: ChatTarget) => void;
+  onSendChat: (text: string, targetOverride?: ChatTarget) => void;
+  onClearChat: () => void;
+  isChatSending: boolean;
+  onOpenChatPanel: () => void;
 }
 
 function StudioImageFrame({
@@ -827,12 +840,20 @@ function SkeletonLoader({ workingMessage }: { workingMessage: string }) {
 
 export function AgentOutputView({
   activeAgent,
+  brief,
   outputs,
   runMeta,
   isRunningAll,
   onRetryAgent,
   onSelectAgent,
   onStartPipeline,
+  chatMessages,
+  chatTarget,
+  onChangeChatTarget,
+  onSendChat,
+  onClearChat,
+  isChatSending,
+  onOpenChatPanel,
 }: AgentOutputViewProps) {
   const hasAnyOutputOrActivity = AGENTS.some(
     (a) => runMeta[a.id].status !== 'idle'
@@ -843,44 +864,59 @@ export function AgentOutputView({
 
   if (!hasAnyOutputOrActivity) {
     return (
-      <main className="studio-scroll flex-1 bg-canvas p-5 lg:p-8">
-        <div className="mx-auto max-w-4xl space-y-8">
-          <div className="grid items-stretch gap-6 lg:grid-cols-[1.15fr_0.85fr]">
-            <div className="flex flex-col justify-between gap-6 rounded-xl border border-line bg-surface p-6 lg:p-7">
-              <div className="space-y-3">
-                <p className="text-xs font-medium text-sage">
-                  Studio Formulasi &amp; Pra-Maklon
-                </p>
-                <h2 className="font-display text-3xl font-medium leading-tight tracking-tight text-ink">
-                  Dari ide konsep skincare hingga siap masuk tahap R&amp;D
-                </h2>
-                <p className="text-sm leading-relaxed text-ink-secondary max-w-[52ch]">
-                  Lima agen AI spesialis bekerja berurutan menyusun riset pasar Indonesia, kerangka formula INCI, tinjauan keamanan dan klaim BPOM, arahan kemasan, serta strategi peluncuran yang dapat langsung Anda unduh.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-4 pt-2">
+      <main className="studio-scroll flex-1 bg-canvas p-5 lg:p-6">
+        <div className="mx-auto max-w-4xl space-y-6">
+          {/* Compact Editorial Intro Strip */}
+          <div className="grid items-center gap-5 rounded-xl border border-line bg-surface p-5 sm:grid-cols-[1.35fr_0.65fr]">
+            <div className="space-y-2.5">
+              <p className="text-xs font-medium text-sage">
+                DermaForge Studio · 5 Agen R&amp;D Skincare
+              </p>
+              <h2 className="font-display text-2xl font-medium leading-tight tracking-tight text-ink">
+                Diskusi langsung atau jalankan pipeline R&amp;D dari nol
+              </h2>
+              <p className="text-xs leading-relaxed text-ink-secondary max-w-[56ch] sm:text-sm">
+                Mulai tanya jawab dengan 5 agen AI spesialis di bawah, atau jalankan analisis berurutan penuh berdasarkan brief di panel kiri.
+              </p>
+              <div className="flex flex-wrap items-center gap-3 pt-1">
                 <button
                   type="button"
                   onClick={onStartPipeline}
-                  className="inline-flex items-center gap-2 rounded-lg bg-sage px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-sage-hover whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-sage px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-sage-hover whitespace-nowrap"
                 >
-                  Mulai dari Brief Saat Ini
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  Jalankan Pipeline 5 Agen
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
-                <span className="text-xs text-ink-muted">
-                  Estimasi waktu: ±25–40 detik untuk 5 tahap
+                <span className="text-[11px] text-ink-muted">
+                  ±25–40 dtk untuk laporan lengkap
                 </span>
               </div>
             </div>
 
-            <StudioImageFrame
-              src={STUDIO_IMAGES.heroLab}
-              alt="Meja formulasi laboratorium skincare modern dengan botol pipet kaca sage dan bahan botani"
-              aspectClass="aspect-[4/3] lg:h-full lg:aspect-auto"
-            />
+            <div className="hidden sm:block">
+              <StudioImageFrame
+                src={STUDIO_IMAGES.heroLab}
+                alt="Meja formulasi laboratorium skincare modern dengan botol pipet kaca sage dan bahan botani"
+                aspectClass="aspect-[16/10]"
+              />
+            </div>
           </div>
 
-          {/* 5-Agent Sequence Overview */}
+          {/* Primary Homepage Multi-Agent Chatbox */}
+          <MultiAgentChatbox
+            variant="home"
+            messages={chatMessages}
+            targetAgent={chatTarget}
+            onChangeTarget={onChangeChatTarget}
+            onSendMessage={onSendChat}
+            onClearChat={onClearChat}
+            isSending={isChatSending}
+            brief={brief}
+            outputs={outputs}
+            onJumpToAgent={onSelectAgent}
+          />
+
+          {/* Compact 5-Agent Sequence Overview */}
           <div className="space-y-3">
             <h3 className="text-sm font-semibold text-ink">
               Alur Kerja 5 Agen Spesialis
@@ -891,7 +927,7 @@ export function AgentOutputView({
                   key={agent.id}
                   type="button"
                   onClick={() => onSelectAgent(agent.id)}
-                  className="flex w-full flex-col gap-1.5 px-5 py-4 text-left transition-colors hover:bg-surface-muted/50 sm:flex-row sm:items-baseline sm:justify-between sm:gap-6"
+                  className="flex w-full flex-col gap-1 px-5 py-3.5 text-left transition-colors hover:bg-surface-muted/50 sm:flex-row sm:items-baseline sm:justify-between sm:gap-6"
                 >
                   <div className="flex items-baseline gap-3 min-w-0">
                     <span className="font-mono text-xs font-medium text-sage tabular-nums shrink-0">
@@ -902,7 +938,7 @@ export function AgentOutputView({
                         {agent.title}
                       </div>
                       <p className="text-xs leading-relaxed text-ink-secondary">
-                        {agent.description}
+                        {agent.deliverableSummary}
                       </p>
                     </div>
                   </div>
@@ -912,22 +948,6 @@ export function AgentOutputView({
                 </button>
               ))}
             </div>
-          </div>
-
-          {/* Secondary editorial studio visual pair */}
-          <div className="grid gap-5 sm:grid-cols-2">
-            <StudioImageFrame
-              src={STUDIO_IMAGES.ingredientMacro}
-              alt="Tekstur droplet serum bening dan daun botani pada piring keramik laboratorium"
-              caption="Eksplorasi profil tekstur & kompatibilitas bahan aktif (Agen 02 & 03)"
-              aspectClass="aspect-[4/3]"
-            />
-            <StudioImageFrame
-              src={STUDIO_IMAGES.packagingMockup}
-              alt="Botol airless pump matte dan dropper kaca sage di atas batu travertine"
-              caption="Spesifikasi wadah pelindung UV/oksigen & konsep label (Agen 04)"
-              aspectClass="aspect-[4/3]"
-            />
           </div>
         </div>
       </main>
@@ -1020,8 +1040,8 @@ export function AgentOutputView({
           </>
         )}
 
-        {/* Next / Previous Agent Navigation Footer */}
-        <div className="flex items-center justify-between border-t border-line pt-5">
+        {/* Next / Previous Agent Navigation Footer + Quick Chat Shortcut */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5">
           <button
             type="button"
             disabled={activeAgent === 1}
@@ -1029,6 +1049,14 @@ export function AgentOutputView({
             className="text-xs font-medium text-ink-secondary hover:text-ink disabled:opacity-35"
           >
             ← Tahap Sebelumnya
+          </button>
+          <button
+            type="button"
+            onClick={onOpenChatPanel}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-sage hover:text-sage-hover"
+          >
+            <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+            Diskusikan hasil Agen 0{activeAgent}
           </button>
           <button
             type="button"

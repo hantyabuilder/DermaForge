@@ -492,6 +492,187 @@ app.post('/api/agents/run', async (req, res) => {
   }
 });
 
+interface ChatRequestPayload {
+  message: string;
+  targetAgent?: 'auto' | number;
+  brief?: AgentRequestPayload['brief'];
+  outputs?: Record<string, unknown>;
+  history?: Array<{
+    role: 'user' | 'assistant';
+    text?: string;
+    replies?: Array<{ agentId: number; agentRole: string; reply: string }>;
+  }>;
+}
+
+const AGENT_ROLE_LABELS: Record<number, string> = {
+  1: 'Analis Pasar & Tren Kecantikan',
+  2: 'Arsitek Konsep Formula',
+  3: 'Pemeriksa Keamanan & Regulasi BPOM',
+  4: 'Pengarah Kemasan & Identitas Visual',
+  5: 'Ahli Strategi Peluncuran & Pemasaran',
+};
+
+const CHAT_SCHEMA = {
+  type: 'object',
+  properties: {
+    replies: {
+      type: 'array',
+      minItems: 1,
+      maxItems: 3,
+      items: {
+        type: 'object',
+        properties: {
+          agentId: { type: 'integer', minimum: 1, maximum: 5 },
+          agentRole: { type: 'string' },
+          reply: { type: 'string' },
+          followUpSuggestion: { type: 'string' },
+        },
+        required: ['agentId', 'agentRole', 'reply'],
+      },
+    },
+  },
+  required: ['replies'],
+};
+
+app.post('/api/chat', async (req, res) => {
+  const payload = req.body as ChatRequestPayload;
+  const message = payload?.message?.trim();
+
+  if (!message) {
+    res.status(400).json({ error: 'Pesan diskusi tidak boleh kosong.' });
+    return;
+  }
+
+  const rawTarget = payload?.targetAgent ?? 'auto';
+  const isSpecific = rawTarget !== 'auto' && [1, 2, 3, 4, 5].includes(Number(rawTarget));
+  const specificId = isSpecific ? Number(rawTarget) : null;
+
+  const recentHistory = (payload.history || [])
+    .slice(-8)
+    .map((item) => {
+      if (item.role === 'user') {
+        return `PENGGUNA: ${item.text || ''}`;
+      }
+      const joined = (item.replies || [])
+        .map((r) => `AGEN ${r.agentId} (${r.agentRole}): ${r.reply}`)
+        .join('\n');
+      return joined;
+    })
+    .filter(Boolean)
+    .join('\n\n');
+
+  const systemInstruction = isSpecific
+    ? `Anda sedang berperan khusus sebagai Agen ${specificId}: ${AGENT_ROLE_LABELS[specificId!]} dalam studio R&D skincare DermaForge (pasar Indonesia).
+Jawab pertanyaan pengguna secara langsung, praktis, dan tajam dari sudut pandang keahlian Anda berdasarkan brief dan hasil analisis yang tersedia.
+Kembalikan tepat 1 item pada array "replies" dengan agentId: ${specificId} dan agentRole: "${AGENT_ROLE_LABELS[specificId!]}".
+Sertakan followUpSuggestion (pertanyaan lanjutan singkat yang relevan) bila membantu.
+Gunakan Bahasa Indonesia yang jelas dan jangan mengklaim kesembuhan medis yang melanggar pedoman BPOM.`
+    : `Anda adalah orkestrator tim Multi-Agent R&D skincare DermaForge (pasar Indonesia) yang terdiri dari 5 spesialis:
+- Agen 1: Analis Pasar & Tren Kecantikan (positioning, tren, demografi, USP, hero ingredients)
+- Agen 2: Arsitek Konsep Formula (INCI, persentase, pH, tekstur, stabilitas, estimasi HPP/COGS)
+- Agen 3: Pemeriksa Keamanan & Regulasi BPOM (risiko iritasi, kompatibilitas bahan, uji lab, klaim aman vs dilarang BPOM)
+- Agen 4: Pengarah Kemasan & Identitas Visual (wadah pelindung bahan aktif, material, label, prompt mockup)
+- Agen 5: Ahli Strategi Peluncuran & Pemasaran (nama produk, SRP vs HPP, cara pakai, angle konten TikTok/IG/Marketplace)
+
+Mode diskusi saat ini adalah AUTO-ROUTING (Tim Diskusi). Pilih 1 hingga 3 agen yang PALING relevan untuk menjawab pesan pengguna secara berurutan seperti rapat tim R&D nyata. Setiap agen hanya berbicara sesuai bidang keahliannya, padat, konkret, dan tidak mengulang ucapan agen lain.
+Gunakan Bahasa Indonesia yang alami dan profesional.`;
+
+  const prompt = `BRIEF PRODUK SAAT INI:
+${JSON.stringify(payload.brief || {}, null, 2)}
+
+RINGKASAN HASIL PIPELINE YANG SUDAH SELESAI:
+${JSON.stringify(payload.outputs || {}, null, 2)}
+
+${recentHistory ? `RIWAYAT PERCAKAPAN TERAKHIR:\n${recentHistory}\n` : ''}
+PESAN PENGGUNA TERBARU:
+${message}`;
+
+  const startedAt = Date.now();
+
+  try {
+    const ai = getAiClient();
+    const interaction = await ai.interactions.create({
+      model: MODEL_NAME,
+      system_instruction: systemInstruction,
+      input: prompt,
+      store: false,
+      generation_config: {
+        thinking_level: 'low',
+      },
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: CHAT_SCHEMA,
+      },
+    });
+
+    const rawText = interaction.output_text ?? '';
+    if (!rawText.trim()) {
+      res.status(502).json({
+        error: 'Tim agen tidak mengembalikan jawaban. Silakan coba kirim ulang.',
+      });
+      return;
+    }
+
+    const parsed = parseJsonSafe(rawText) as {
+      replies?: Array<{
+        agentId: number;
+        agentRole?: string;
+        reply: string;
+        followUpSuggestion?: string;
+      }>;
+    };
+
+    const sanitizedReplies = (parsed.replies || [])
+      .filter((r) => r && r.reply && [1, 2, 3, 4, 5].includes(Number(r.agentId)))
+      .slice(0, isSpecific ? 1 : 3)
+      .map((r) => ({
+        agentId: Number(r.agentId) as 1 | 2 | 3 | 4 | 5,
+        agentRole: AGENT_ROLE_LABELS[Number(r.agentId)] || r.agentRole || 'Agen R&D',
+        reply: r.reply.trim(),
+        followUpSuggestion: r.followUpSuggestion?.trim() || undefined,
+      }));
+
+    if (sanitizedReplies.length === 0) {
+      res.status(502).json({
+        error: 'Format balasan agen tidak lengkap. Silakan coba kirim ulang.',
+      });
+      return;
+    }
+
+    res.json({
+      replies: sanitizedReplies,
+      durationMs: Date.now() - startedAt,
+    });
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : String(err);
+    console.error('[DermaForge] Chat error:', errMsg);
+
+    if (errMsg === 'MISSING_API_KEY') {
+      res.status(500).json({
+        error: 'GEMINI_API_KEY belum terkonfigurasi di server. Periksa panel Settings > Secrets.',
+      });
+      return;
+    }
+    if (errMsg.includes('429') || errMsg.includes('RESOURCE_EXHAUSTED')) {
+      res.status(429).json({
+        error: 'Kuota Gemini API sedang penuh (429). Tunggu sebentar lalu kirim ulang pesan.',
+      });
+      return;
+    }
+    if (errMsg.includes('403') || errMsg.includes('PERMISSION_DENIED') || errMsg.includes('API_KEY_INVALID')) {
+      res.status(403).json({
+        error: 'Akses Gemini API ditolak. Periksa validitas GEMINI_API_KEY pada panel Settings > Secrets.',
+      });
+      return;
+    }
+
+    res.status(500).json({
+      error: `Gagal memproses diskusi tim agen: ${errMsg.slice(0, 220)}`,
+    });
+  }
+});
+
 async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
 

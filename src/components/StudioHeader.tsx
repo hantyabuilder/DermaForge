@@ -1,12 +1,13 @@
 import { Plus } from 'lucide-react';
 
-export type StudioView = 'studio' | 'ingredients' | 'history';
+export type StudioView = 'studio' | 'chat' | 'ingredients' | 'history';
 
 interface StudioHeaderProps {
   activeView: StudioView;
   onChangeView: (view: StudioView) => void;
   onNewBrief: () => void;
   historyCount: number;
+  chatCount: number;
 }
 
 export function StudioHeader({
@@ -14,9 +15,14 @@ export function StudioHeader({
   onChangeView,
   onNewBrief,
   historyCount,
+  chatCount,
 }: StudioHeaderProps) {
   const navItems: Array<{ id: StudioView; label: string }> = [
     { id: 'studio', label: 'Studio' },
+    {
+      id: 'chat',
+      label: chatCount > 0 ? `Diskusi Agen (${chatCount})` : 'Diskusi Agen',
+    },
     { id: 'ingredients', label: 'Katalog Bahan' },
     {
       id: 'history',

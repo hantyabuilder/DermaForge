@@ -1,4 +1,4 @@
-import { Check, Loader2, AlertCircle, Circle } from 'lucide-react';
+import { Check, Loader2, AlertCircle, Circle, MessageSquare } from 'lucide-react';
 import type { AgentId, AgentRunMeta } from '../types';
 import { AGENTS } from '../lib/agentsMeta';
 
@@ -7,6 +7,7 @@ interface PipelineStepperProps {
   onSelectAgent: (id: AgentId) => void;
   runMeta: Record<AgentId, AgentRunMeta>;
   isRunningAll: boolean;
+  onOpenChat: () => void;
 }
 
 const STATUS_LABEL: Record<AgentRunMeta['status'], string> = {
@@ -21,6 +22,7 @@ export function PipelineStepper({
   onSelectAgent,
   runMeta,
   isRunningAll,
+  onOpenChat,
 }: PipelineStepperProps) {
   const completedCount = AGENTS.filter((a) => runMeta[a.id].status === 'done').length;
   const activeRunningCount = AGENTS.filter((a) => runMeta[a.id].status === 'running').length;
@@ -44,12 +46,22 @@ export function PipelineStepper({
               {completedCount} dari {AGENTS.length} tahap selesai
             </span>
           </div>
-          {isRunningAll && (
-            <span className="inline-flex items-center gap-2 text-xs font-medium text-sage whitespace-nowrap shrink-0">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-              Tim multi-agent sedang bekerja berurutan
-            </span>
-          )}
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            {isRunningAll && (
+              <span className="inline-flex items-center gap-2 text-xs font-medium text-sage whitespace-nowrap shrink-0">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                Tim multi-agent sedang bekerja berurutan
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={onOpenChat}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-sage-border bg-sage-soft/75 px-3 py-1.5 text-xs font-semibold text-sage transition-colors hover:bg-sage hover:text-white whitespace-nowrap shrink-0"
+            >
+              <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+              Tanya Tim Agen
+            </button>
+          </div>
         </div>
 
         {/* 5-Stage Horizontal Stepper Tabs */}

@@ -158,3 +158,22 @@ export interface SavedSession {
   brief: ProductBrief;
   outputs: AgentOutputs;
 }
+
+export type ChatTarget = 'auto' | AgentId;
+
+export interface ChatReplyItem {
+  agentId: AgentId;
+  agentRole: string;
+  reply: string;
+  followUpSuggestion?: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant' | 'error';
+  createdAt: string;
+  text?: string;
+  target?: ChatTarget;
+  replies?: ChatReplyItem[];
+}
+
