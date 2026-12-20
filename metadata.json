@@ -1,0 +1,6 @@
+{
+  "name": "DermaForge Multi-Agent Skincare Studio",
+  "description": "Studio R&D skincare interaktif berbasis 5 Agen AI spesialis untuk merancang konsep produk, kerangka formula, tinjauan regulasi BPOM, desain kemasan, hingga strategi peluncuran.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
